@@ -129,12 +129,14 @@ internal class NoteEditorViewModel(
         }
     }
 
-    fun onBodyDocumentChanged(document: NoteBodyDocument) {
-        val current = mutableUiState.value as? EditorUiState.Content ?: return
-        if (!NoteEditPolicy.allowsBodyChange(current.draft.bodyDocument, document)) return
-        val body = runCatching { NoteBodyCodec.derivePlainText(document) }.getOrNull() ?: return
-        if (body.codePointCount(0, body.length) > VaultConstraints.MAX_NOTE_BODY_CHARACTERS) return
+    fun onBodyDocumentChanged(document: NoteBodyDocument): Boolean {
+        val current = mutableUiState.value as? EditorUiState.Content ?: return false
+        if (current.isClosing || current.isProtectionSaving) return false
+        if (!NoteEditPolicy.allowsBodyChange(current.draft.bodyDocument, document)) return false
+        val body = runCatching { NoteBodyCodec.derivePlainText(document) }.getOrNull() ?: return false
+        if (body.codePointCount(0, body.length) > VaultConstraints.MAX_NOTE_BODY_CHARACTERS) return false
         updateDraft { it.copy(body = body, bodyDocument = document) }
+        return true
     }
 
     fun resetPackingChecks() {

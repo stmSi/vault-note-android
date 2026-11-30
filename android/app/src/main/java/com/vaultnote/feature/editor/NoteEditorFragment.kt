@@ -37,7 +37,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.RecyclerView
-import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.textfield.TextInputEditText
@@ -81,7 +80,6 @@ class NoteEditorFragment : Fragment() {
     private var bodyEditorHasFocus = false
     private var keyboardIsVisible = false
     private var metadataPanelSelection = MetadataPanelSelection.ATTACHMENTS
-    private lateinit var noteBlockAdapter: NoteBlockAdapter
     private val cameraCaptureManager: CameraCaptureManager by lazy(LazyThreadSafetyMode.NONE) {
         CameraCaptureManager(requireContext())
     }
@@ -184,7 +182,6 @@ class NoteEditorFragment : Fragment() {
 
     override fun onDestroyView() {
         binding?.attachmentsList?.adapter = null
-        binding?.bodyBlocks?.adapter = null
         attachmentAdapter = null
         bodyEditorHasFocus = false
         keyboardIsVisible = false
@@ -303,10 +300,10 @@ class NoteEditorFragment : Fragment() {
         currentBinding.titleInput.setOnKeyListener { _, _, event -> handleHistoryShortcut(event) }
         currentBinding.tagsInput.setOnKeyListener { _, _, event -> handleHistoryShortcut(event) }
         currentBinding.addParagraphButton.setOnClickListener {
-            noteBlockAdapter.addBlock(NoteBlockType.PARAGRAPH)
+            currentBinding.bodyBlocks.addBlock(NoteBlockType.PARAGRAPH)
         }
         currentBinding.addChecklistButton.setOnClickListener {
-            noteBlockAdapter.addBlock(NoteBlockType.CHECKLIST_ITEM)
+            currentBinding.bodyBlocks.addBlock(NoteBlockType.CHECKLIST_ITEM)
         }
         currentBinding.packingResetButton.setOnClickListener {
             MaterialAlertDialogBuilder(requireContext())
@@ -328,28 +325,14 @@ class NoteEditorFragment : Fragment() {
         }
     }
 
-    private fun configureBlockEditor(currentBinding: FragmentNoteEditorBinding) {
-        noteBlockAdapter = NoteBlockAdapter(
-            onDocumentChanged = viewModel::onBodyDocumentChanged,
-            onBodyFocusChanged = {
-                currentBinding.bodyBlocks.post {
-                    if (binding !== currentBinding) return@post
-                    bodyEditorHasFocus = currentBinding.bodyBlocks.hasFocus()
-                    updateEditorChrome(currentBinding)
-                }
-            },
-            onBlockFocusRequested = { position ->
-                currentBinding.bodyBlocks.post {
-                    if (binding !== currentBinding) return@post
-                    currentBinding.bodyBlocks.scrollToPosition(position)
-                }
-            },
-            onHistoryShortcut = ::handleHistoryShortcut,
-            onBlockReadOnlyChanged = viewModel::setBlockReadOnly,
-        )
-        currentBinding.bodyBlocks.layoutManager = LinearLayoutManager(requireContext())
-        currentBinding.bodyBlocks.adapter = noteBlockAdapter
-        currentBinding.bodyBlocks.itemAnimator = null
+    private fun configureBlockEditor(currentBinding: FragmentNoteEditorBinding) = with(currentBinding.bodyBlocks) {
+        onDocumentChanged = viewModel::onBodyDocumentChanged
+        onBodyFocusChanged = { focused ->
+            bodyEditorHasFocus = focused
+            updateEditorChrome(currentBinding)
+        }
+        onHistoryShortcut = ::handleHistoryShortcut
+        onBlockReadOnlyChanged = viewModel::setBlockReadOnly
     }
 
     private fun toggleMetadataPanel(
@@ -462,7 +445,7 @@ class NoteEditorFragment : Fragment() {
                 currentBinding.titleInput.replaceTextIfDifferent(state.draft.title)
                 lastTitleInputValue = state.draft.title
             }
-            noteBlockAdapter.submitDocument(state.draft.bodyDocument)
+            currentBinding.bodyBlocks.submitDocument(state.draft.bodyDocument)
             if (lastTagsInputValue !== state.draft.tagsText) {
                 currentBinding.tagsInput.replaceTextIfDifferent(state.draft.tagsText)
                 lastTagsInputValue = state.draft.tagsText
@@ -523,9 +506,8 @@ class NoteEditorFragment : Fragment() {
         currentBinding.redoButton.isEnabled = editorEnabled && state.canRedo
         currentBinding.titleInput.isEnabled = editorEnabled
         currentBinding.tagsInput.isEnabled = editorEnabled
-        currentBinding.bodyBlocks.isEnabled = editorEnabled
         currentBinding.editorActionBar.isEnabled = editorEnabled
-        noteBlockAdapter.setInteractionEnabled(interactionEnabled)
+        currentBinding.bodyBlocks.setInteractionEnabled(interactionEnabled)
         currentBinding.addParagraphButton.isEnabled = editorEnabled
         currentBinding.addChecklistButton.isEnabled = editorEnabled
         setEditorActionsEnabled(
@@ -1052,10 +1034,7 @@ class NoteEditorFragment : Fragment() {
             currentBinding.editorActionBar.updatePadding(
                 bottom = actionBarBottomPadding + maxOf(safeInsets.bottom, keyboardInsets.bottom),
             )
-            if (keyboardIsVisible) {
-                (currentBinding.bodyBlocks.findFocus() as? TextInputEditText)
-                    ?.requestCursorVisibility()
-            }
+            if (keyboardIsVisible) currentBinding.bodyBlocks.revealCursor()
             insets
         }
         ViewCompat.requestApplyInsets(currentBinding.root)

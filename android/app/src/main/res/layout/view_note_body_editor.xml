@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <ScrollView
+        android:id="@+id/body_scroll"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clipToPadding="false"
+        android:scrollbars="vertical">
+
+        <com.google.android.material.textfield.TextInputEditText
+            android:id="@+id/body_text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@null"
+            android:breakStrategy="simple"
+            android:gravity="top|start"
+            android:hint="@string/note_body_hint"
+            android:imeOptions="flagNoExtractUi|flagNoPersonalizedLearning"
+            android:includeFontPadding="false"
+            android:inputType="textCapSentences|textMultiLine"
+            android:minHeight="@dimen/touch_target"
+            android:paddingBottom="@dimen/space_m"
+            android:saveEnabled="false"
+            android:textAppearance="?attr/textAppearanceBodyLarge" />
+    </ScrollView>
+
+    <FrameLayout
+        android:id="@+id/line_controls"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+</merge>

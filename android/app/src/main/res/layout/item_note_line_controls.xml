@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:gravity="top"
+    android:layout_height="@dimen/touch_target"
+    android:layout_marginHorizontal="@dimen/space_m"
     android:orientation="horizontal">
 
     <androidx.appcompat.widget.AppCompatCheckBox
@@ -13,19 +13,23 @@
         android:gravity="center"
         android:visibility="gone" />
 
-    <com.google.android.material.textfield.TextInputEditText
-        android:id="@+id/text"
+    <FrameLayout
         android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_weight="1"
-        android:background="@null"
-        android:gravity="top|start"
-        android:imeOptions="flagNoExtractUi|flagNoPersonalizedLearning"
-        android:inputType="textCapSentences|textMultiLine"
-        android:minHeight="@dimen/touch_target"
-        android:paddingVertical="10dp"
-        android:saveEnabled="false"
-        android:textAppearance="?attr/textAppearanceBodyLarge" />
+        android:layout_height="match_parent"
+        android:layout_weight="1">
+
+        <androidx.appcompat.widget.AppCompatTextView
+            android:id="@+id/empty_item_hint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:importantForAccessibility="no"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:text="@string/packing_item_hint"
+            android:textAppearance="?attr/textAppearanceBodyLarge"
+            android:visibility="gone" />
+    </FrameLayout>
 
     <androidx.appcompat.widget.AppCompatImageButton
         android:id="@+id/remove_item_button"

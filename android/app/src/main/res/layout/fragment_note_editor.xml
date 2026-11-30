@@ -101,15 +101,10 @@
             android:text="@string/packing_reset" />
     </LinearLayout>
 
-    <androidx.recyclerview.widget.RecyclerView
+    <com.vaultnote.feature.editor.NoteBodyEditor
         android:id="@+id/body_blocks"
         android:layout_width="0dp"
         android:layout_height="0dp"
-        android:clipToPadding="false"
-        android:contentDescription="@string/note_body_hint"
-        android:paddingHorizontal="@dimen/space_m"
-        android:paddingBottom="@dimen/space_m"
-        android:scrollbars="vertical"
         app:layout_constraintBottom_toTopOf="@id/metadata_panel"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
