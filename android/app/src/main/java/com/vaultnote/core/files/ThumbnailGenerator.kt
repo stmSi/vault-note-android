@@ -104,21 +104,7 @@ class AndroidThumbnailGenerator(
     private fun renderPdfFirstPage(source: File): RepositoryResult<Bitmap?> {
         return try {
             ParcelFileDescriptor.open(source, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
-                PdfRenderer(descriptor).use { renderer ->
-                    if (renderer.pageCount < 1) return RepositoryResult.Failure(AppError.CorruptedFile)
-                    renderer.openPage(0).use { page ->
-                        val scale = minOf(
-                            1.0,
-                            THUMBNAIL_MAX_DIMENSION.toDouble() / maxOf(page.width, page.height).toDouble(),
-                        )
-                        val width = (page.width * scale).roundToInt().coerceAtLeast(1)
-                        val height = (page.height * scale).roundToInt().coerceAtLeast(1)
-                        val bitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                        bitmap.eraseColor(Color.WHITE)
-                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        RepositoryResult.Success(bitmap)
-                    }
-                }
+                RepositoryResult.Success(renderFirstPage(descriptor, THUMBNAIL_MAX_DIMENSION))
             }
         } catch (_: SecurityException) {
             RepositoryResult.Failure(AppError.PermissionDenied)
@@ -199,3 +185,21 @@ class AndroidThumbnailGenerator(
         private const val THUMBNAIL_MIME_TYPE = "image/webp"
     }
 }
+
+/** PdfRenderer owns the seekable descriptor until the renderer closes. */
+internal fun renderFirstPage(descriptor: ParcelFileDescriptor, edge: Int): Bitmap =
+    PdfRenderer(descriptor).use { renderer ->
+        if (renderer.pageCount < 1) throw IOException("Empty PDF")
+        renderer.openPage(0).use { page ->
+            if (page.width <= 0 || page.height <= 0) throw IOException("Invalid page size")
+            val scale = edge.coerceIn(1, 2560).toDouble() / maxOf(page.width, page.height)
+            val bitmap = createBitmap(
+                (page.width * scale).roundToInt().coerceAtLeast(1),
+                (page.height * scale).roundToInt().coerceAtLeast(1),
+                Bitmap.Config.ARGB_8888,
+            )
+            bitmap.eraseColor(Color.WHITE)
+            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            bitmap
+        }
+    }

@@ -444,4 +444,7 @@
         <item quantity="one">%d protected line · you can add more</item>
         <item quantity="other">%d protected lines · you can add more</item>
     </plurals>
+    <string name="zoom_in">Zoom in</string>
+    <string name="zoom_out">Zoom out</string>
+    <string name="first_page_preview">First page of %1$s</string>
 </resources>

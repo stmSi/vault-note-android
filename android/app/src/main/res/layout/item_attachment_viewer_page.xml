@@ -4,7 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <ImageView
+    <com.vaultnote.feature.viewer.ZoomImageView
         android:id="@+id/image_preview"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
@@ -31,4 +31,31 @@
         android:visibility="gone"
         app:indicatorSize="32dp" />
 
+
+    <LinearLayout
+        android:id="@+id/zoom_controls"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|end"
+        android:layout_margin="@dimen/space_s"
+        android:orientation="horizontal"
+        android:background="@drawable/zoom_background"
+        android:visibility="gone">
+
+        <ImageButton
+            android:id="@+id/zoom_out"
+            android:layout_width="@dimen/touch_target"
+            android:layout_height="@dimen/touch_target"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/zoom_out"
+            android:src="@drawable/ic_minus" />
+
+        <ImageButton
+            android:id="@+id/zoom_in"
+            android:layout_width="@dimen/touch_target"
+            android:layout_height="@dimen/touch_target"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/zoom_in"
+            android:src="@drawable/ic_add" />
+    </LinearLayout>
 </FrameLayout>

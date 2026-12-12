@@ -334,22 +334,33 @@ impl AttachmentService {
     }
 
     pub fn preview_image(&self, id: &str) -> Result<Vec<u8>, AppError> {
+        let mut bytes = self.preview_bytes(id, false, 24 * 1024 * 1024)?;
+        Ok(std::mem::take(&mut *bytes))
+    }
+
+    pub fn preview_bytes(
+        &self,
+        id: &str,
+        pdf: bool,
+        limit: u64,
+    ) -> Result<zeroize::Zeroizing<Vec<u8>>, AppError> {
         validate_id(id)?;
         let record = self.repository.attachment_record(id)?;
-        if !matches!(
-            record.attachment.mime_type.as_str(),
-            "image/jpeg" | "image/png" | "image/gif" | "image/webp"
-        ) {
+        let supported = match record.attachment.mime_type.as_str() {
+            "image/jpeg" | "image/png" | "image/gif" | "image/webp" => !pdf,
+            "application/pdf" => pdf,
+            _ => false,
+        };
+        if !supported {
             return Err(AppError::AttachmentPreviewUnavailable);
         }
-        let mut plaintext = self.crypto.decrypt_verified_bytes(
+        self.crypto.decrypt_verified_bytes(
             &record.encrypted_relative_path,
             &record.attachment.id,
             record.attachment.file_size,
             &record.attachment.sha256,
-            24 * 1024 * 1024,
-        )?;
-        Ok(std::mem::take(&mut *plaintext))
+            limit.min(100 * 1024 * 1024),
+        )
     }
 
     pub fn open(&self, id: &str) -> Result<(), AppError> {

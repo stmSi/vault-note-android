@@ -3,17 +3,14 @@ package com.vaultnote.feature.viewer
 import android.net.Uri
 import android.view.LayoutInflater
 import android.view.ViewGroup
-import android.widget.ImageView
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
-import coil3.ImageLoader
-import coil3.load
-import coil3.request.Disposable
 import com.vaultnote.R
 import com.vaultnote.core.common.model.VaultAttachment
 import com.vaultnote.databinding.ItemAttachmentViewerPageBinding
+import kotlinx.coroutines.Job
 
 internal data class AttachmentViewerPage(
     val attachment: VaultAttachment,
@@ -23,7 +20,7 @@ internal data class AttachmentViewerPage(
 )
 
 internal class AttachmentViewerPageAdapter(
-    private val imageLoader: ImageLoader,
+    private val previews: AttachmentPreviews,
 ) : ListAdapter<AttachmentViewerPage, AttachmentViewerPageAdapter.ViewHolder>(DiffCallback) {
     init {
         setHasStableIds(true)
@@ -37,7 +34,7 @@ internal class AttachmentViewerPageAdapter(
             parent,
             false,
         ),
-        imageLoader = imageLoader,
+        previews = previews,
     )
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) = holder.bind(getItem(position))
@@ -49,64 +46,50 @@ internal class AttachmentViewerPageAdapter(
 
     internal class ViewHolder(
         private val binding: ItemAttachmentViewerPageBinding,
-        private val imageLoader: ImageLoader,
+        private val previews: AttachmentPreviews,
     ) : RecyclerView.ViewHolder(binding.root) {
-        private var imageRequest: Disposable? = null
+        private var imageRequest: Job? = null
 
-        fun bind(page: AttachmentViewerPage) {
-            imageRequest?.dispose()
-            imageRequest = null
-            val attachment = page.attachment
-            val isImage = attachment.mimeType.startsWith("image/")
-            binding.imagePreview.isVisible = isImage
-            binding.documentIcon.isVisible = !isImage
-            binding.loadingIndicator.isVisible = page.loading
-            binding.imagePreview.contentDescription = attachment.displayName
-            binding.documentIcon.contentDescription = attachment.displayName
-            if (!isImage) {
-                binding.imagePreview.setImageDrawable(null)
-                binding.documentIcon.setImageResource(
-                    if (attachment.mimeType == PDF_MIME_TYPE) {
-                        R.drawable.ic_pdf
-                    } else {
-                        R.drawable.ic_document
-                    },
-                )
-                return
+        init {
+            binding.imagePreview.setOnClickListener {
+                binding.zoomControls.isVisible = !binding.zoomControls.isVisible
             }
+            binding.zoomIn.setOnClickListener { binding.imagePreview.zoomBy(1.5f) }
+            binding.zoomOut.setOnClickListener { binding.imagePreview.zoomBy(1f / 1.5f) }
+        }
 
-            val imageUri = page.previewUri ?: attachment.thumbnailUri
-            if (imageUri == null) {
-                binding.imagePreview.scaleType = ImageView.ScaleType.CENTER_INSIDE
-                binding.imagePreview.setImageResource(R.drawable.ic_image)
-                return
-            }
-            binding.imagePreview.scaleType = if (page.selected && page.previewUri != null) {
-                ImageView.ScaleType.FIT_CENTER
+        fun bind(page: AttachmentViewerPage) = with(binding) {
+            recycle()
+            val file = page.attachment
+            val pdf = file.mimeType == PDF_MIME_TYPE
+            val supported = file.mimeType.startsWith("image/") || pdf
+            imagePreview.isClickable = false
+            imagePreview.isVisible = supported
+            documentIcon.isVisible = !supported
+            loadingIndicator.isVisible = page.loading
+            if (!supported) return@with
+            imagePreview.contentDescription = if (pdf) {
+                root.context.getString(R.string.first_page_preview, file.displayName)
             } else {
-                ImageView.ScaleType.CENTER_INSIDE
+                file.displayName
             }
-            val thumbnailPixels = binding.root.resources.getDimensionPixelSize(
-                R.dimen.file_list_thumbnail,
-            )
-            imageRequest = binding.imagePreview.load(imageUri, imageLoader) {
-                if (page.selected && page.previewUri != null) {
-                    size(MAX_IMAGE_PREVIEW_PIXELS, MAX_IMAGE_PREVIEW_PIXELS)
-                } else {
-                    size(thumbnailPixels, thumbnailPixels)
-                }
-                listener(
-                    onError = { _, _ ->
-                        binding.imagePreview.scaleType = ImageView.ScaleType.CENTER_INSIDE
-                        binding.imagePreview.setImageResource(R.drawable.ic_image)
-                    },
-                )
+            if (page.loading) return@with
+            val full = page.selected && page.previewUri != null
+            val size = if (full) MAX_IMAGE_PREVIEW_PIXELS else 320
+            loadingIndicator.isVisible = full
+            imageRequest = previews.bind(imagePreview, file, size, page.previewUri) { loaded ->
+                loadingIndicator.isVisible = false
+                zoomControls.isVisible = full && loaded
+                imagePreview.isClickable = full && loaded
+                imagePreview.resetZoom(full && loaded)
             }
         }
 
         fun recycle() {
-            imageRequest?.dispose()
+            imageRequest?.cancel()
             imageRequest = null
+            binding.zoomControls.isVisible = false
+            binding.imagePreview.resetZoom(false)
             binding.imagePreview.setImageDrawable(null)
         }
     }
@@ -125,7 +108,7 @@ internal class AttachmentViewerPageAdapter(
 
     private companion object {
         const val PDF_MIME_TYPE: String = "application/pdf"
-        const val MAX_IMAGE_PREVIEW_PIXELS: Int = 1_600
+        const val MAX_IMAGE_PREVIEW_PIXELS: Int = 2_560
 
         fun stableId(value: String): Long {
             var result = -0x340d631b7bdddcdbL

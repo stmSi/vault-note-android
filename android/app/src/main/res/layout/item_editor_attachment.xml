@@ -24,7 +24,6 @@
             android:layout_height="@dimen/editor_attachment_thumbnail"
             android:adjustViewBounds="true"
             android:contentDescription="@null"
-            android:padding="@dimen/space_s"
             android:scaleType="centerInside"
             android:src="@drawable/ic_document"
             app:tint="@null" />

@@ -1020,17 +1020,8 @@ impl Vault {
                     ),
             );
         }
-        for file in &e.files {
-            body = body.child(
-                button(
-                    Cmd::Export(file.id.clone()),
-                    I::ArrowDown,
-                    format!("{}   ·   Save a copy", file.display_name),
-                    cx,
-                )
-                .justify_start()
-                .bg(rgb(FIELD)),
-            )
+        if !e.files.is_empty() {
+            body = body.child(self.attachments(&e.files, cx));
         }
         let mut footer = row()
             .border_t_1()
@@ -1074,6 +1065,240 @@ impl Vault {
                     .child(body),
             )
             .child(footer)
+    }
+    fn attachments(&self, files: &[VaultAttachment], cx: &mut Cx) -> Div {
+        let mut tiles = row().w_full().gap_3().flex_wrap();
+        for (index, file) in files.iter().enumerate() {
+            let id = file.id.clone();
+            let name = file.display_name.clone();
+            let pdf = file.mime_type == "application/pdf";
+            let previewable = preview::supported(file);
+            let thumb = self.gallery.thumbs.get(&id);
+            let mut tile = row()
+                .w_full()
+                .h(px(100.))
+                .overflow_hidden()
+                .justify_center()
+                .id(SharedString::from(format!("attachment-{id}")))
+                .debug_selector(|| format!("attachment-{index}"))
+                .bg(rgb(LIBRARY))
+                .text_color(rgb(DIM))
+                .tooltip(move |w, cx| Tooltip::new(name.clone()).build(w, cx));
+            if previewable {
+                tile = tile.cursor_pointer().hover(|el| el.opacity(0.82)).on_click(
+                    cx.listener(move |v, _, w, cx| v.dispatch(Cmd::Preview(id.clone()), w, cx)),
+                );
+            }
+            tile = match thumb {
+                Some(Some(image)) => {
+                    tile.child(img(image.clone()).size_full().object_fit(if pdf {
+                        ObjectFit::Contain
+                    } else {
+                        ObjectFit::Cover
+                    }))
+                }
+                None if previewable => tile.child(hint("Loading…")),
+                _ => tile
+                    .child(icon(I::File).size(px(28.)))
+                    .when(pdf, |r| r.child(hint("PDF"))),
+            };
+            tiles = tiles.child(
+                stack()
+                    .w(px(134.))
+                    .flex_none()
+                    .rounded_lg()
+                    .overflow_hidden()
+                    .border_1()
+                    .border_color(rgb(LINE))
+                    .bg(rgb(FIELD))
+                    .child(tile)
+                    .child(
+                        row()
+                            .pl_2()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(px(12.))
+                                    .child(file.display_name.clone()),
+                            )
+                            .child(
+                                tool(
+                                    Cmd::Export(file.id.clone()),
+                                    I::ArrowDown,
+                                    "Save a copy",
+                                    cx,
+                                )
+                                .text_color(rgb(IRIS)),
+                            ),
+                    ),
+            );
+        }
+        stack()
+            .w_full()
+            .mt_4()
+            .gap_2()
+            .child(hint(format!("Attachments  ·  {}", files.len())))
+            .child(tiles)
+    }
+
+    fn preview_pane(&self, viewer: &preview::Viewer, w: &Window, cx: &mut Cx) -> Div {
+        use preview::Viewer;
+        let header = row()
+            .w_full()
+            .h(px(Viewer::HEADER))
+            .flex_none()
+            .pl(px(92.))
+            .pr_5()
+            .gap_3()
+            .child(
+                button(Cmd::ClosePreview, I::ArrowLeft, "Back", cx)
+                    .debug_selector(|| "preview-back".into()),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .truncate()
+                    .child(viewer.file.display_name.clone()),
+            )
+            .when(viewer.file.mime_type == "application/pdf", |r| {
+                r.child(hint("Page 1"))
+            })
+            .child(
+                button(
+                    Cmd::Export(viewer.file.id.clone()),
+                    I::ArrowDown,
+                    "Save a copy",
+                    cx,
+                )
+                .text_color(rgb(IRIS)),
+            );
+        let mut stage = row()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .overflow_hidden()
+            .justify_center()
+            .bg(rgb(0x12131d))
+            .id("preview-stage");
+        let viewport = Viewer::viewport(w);
+        if let Some(image) = &viewer.image {
+            let bounds = viewer.geometry(viewport);
+            let anchor = move |position: Point<Pixels>| {
+                position
+                    - point(
+                        viewport.width / 2.,
+                        viewport.height / 2. + px(Viewer::HEADER),
+                    )
+            };
+            stage = stage
+                .child(
+                    img(image.clone())
+                        .absolute()
+                        .left(bounds.origin.x)
+                        .top(bounds.origin.y)
+                        .w(bounds.size.width)
+                        .h(bounds.size.height)
+                        .object_fit(ObjectFit::Contain),
+                )
+                .cursor(if viewer.drag.is_some() {
+                    CursorStyle::ClosedHand
+                } else if viewer.zoom > 1. {
+                    CursorStyle::OpenHand
+                } else {
+                    CursorStyle::PointingHand
+                })
+                .on_scroll_wheel(cx.listener(move |v, e: &ScrollWheelEvent, _, cx| {
+                    if let Some(viewer) = &mut v.gallery.viewer {
+                        let dy = f32::from(e.delta.pixel_delta(px(32.)).y);
+                        viewer.adjust(
+                            viewport,
+                            (dy * 0.004).exp().clamp(0.5, 2.),
+                            anchor(e.position),
+                        );
+                        cx.notify();
+                        cx.stop_propagation();
+                    }
+                }))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |v, e: &MouseDownEvent, _, cx| {
+                        if let Some(viewer) = &mut v.gallery.viewer {
+                            if e.click_count == 2 {
+                                viewer.adjust(
+                                    viewport,
+                                    if viewer.zoom > 1. { 0. } else { 2.5 },
+                                    anchor(e.position),
+                                );
+                            }
+                            viewer.drag = Some(e.position);
+                            cx.notify();
+                        }
+                    }),
+                )
+                .on_mouse_move(cx.listener(move |v, e: &MouseMoveEvent, _, cx| {
+                    if let Some(viewer) = &mut v.gallery.viewer
+                        && let Some(last) = viewer.drag
+                    {
+                        if e.dragging() {
+                            viewer.offset += e.position - last;
+                            viewer.clamp(viewport);
+                            viewer.drag = Some(e.position);
+                        } else {
+                            viewer.drag = None;
+                        }
+                        cx.notify();
+                    }
+                }))
+                .on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(|v, _, _, cx| {
+                        if let Some(viewer) = &mut v.gallery.viewer {
+                            viewer.drag = None;
+                            cx.notify();
+                        }
+                    }),
+                )
+                .on_mouse_up_out(
+                    MouseButton::Left,
+                    cx.listener(|v, _, _, cx| {
+                        if let Some(viewer) = &mut v.gallery.viewer {
+                            viewer.drag = None;
+                            cx.notify();
+                        }
+                    }),
+                );
+        } else {
+            stage = stage.child(hint(if viewer.loading {
+                "Loading preview…"
+            } else {
+                "Preview unavailable. Save a copy to open in another app."
+            }));
+        }
+        let footer = row()
+            .justify_center()
+            .gap_3()
+            .h(px(Viewer::FOOTER))
+            .flex_none()
+            .when(viewer.image.is_some(), |r| {
+                r.child(tool(Cmd::Zoom(-1), I::Minus, "Zoom out", cx))
+                    .child(
+                        hint(format!("{:.0}%", viewer.zoom * 100.))
+                            .w(px(46.))
+                            .text_center(),
+                    )
+                    .child(
+                        tool(Cmd::Zoom(1), I::Plus, "Zoom in", cx)
+                            .debug_selector(|| "zoom-in".into()),
+                    )
+                    .child(button(Cmd::Zoom(0), I::Maximize, "Fit", cx))
+                    .child(hint("Scroll to zoom  ·  Drag to pan  ·  Esc to close"))
+            });
+        stack().size_full().child(header).child(stage).child(footer)
     }
     fn devices(&self, cx: &mut Cx) -> Div {
         let sync = self.sync.as_ref();
@@ -1284,6 +1509,7 @@ impl Vault {
 }
 impl Render for Vault {
     fn render(&mut self, w: &mut Window, cx: &mut Cx) -> impl IntoElement {
+        self.sync_gallery(w, cx);
         let mut root = stack()
             .size_full()
             .bg(rgb(PAGE))
@@ -1305,6 +1531,9 @@ impl Render for Vault {
                         r.child(button(Cmd::KeepCopy, I::Copy, "Keep text copy", cx))
                     }),
             );
+        }
+        if let Some(viewer) = &self.gallery.viewer {
+            return root.child(self.preview_pane(viewer, w, cx));
         }
         // Buttons use their command as a local ID. Scope the sidebar so its copy
         // of New or Network cannot consume a click intended for another pane.

@@ -29,6 +29,7 @@ import com.vaultnote.databinding.FragmentFilesBinding
 import com.vaultnote.feature.importing.ImportSource
 import com.vaultnote.feature.importing.ImportSourceKind
 import com.vaultnote.feature.importing.IncomingImport
+import com.vaultnote.feature.viewer.AttachmentPreviews
 import kotlinx.coroutines.launch
 
 class FilesFragment : Fragment() {
@@ -61,7 +62,11 @@ class FilesFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
         val currentBinding = requireNotNull(binding)
         val filesAdapter = FilesAdapter(
-            imageLoader = requireContext().appContainer().imageLoader,
+            previews = AttachmentPreviews(
+                requireContext(),
+                requireContext().appContainer().imageLoader,
+                viewLifecycleOwner.lifecycleScope,
+            ),
             onOpen = { file -> (activity as? MainNavigator)?.openAttachment(file.id) },
         )
         adapter = filesAdapter

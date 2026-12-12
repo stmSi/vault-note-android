@@ -25,8 +25,8 @@ import com.vaultnote.R
 import com.vaultnote.app.MainNavigator
 import com.vaultnote.app.appContainer
 import com.vaultnote.core.common.RepositoryResult
-import com.vaultnote.core.common.model.OpenableAttachment
 import com.vaultnote.core.common.model.OcrState
+import com.vaultnote.core.common.model.OpenableAttachment
 import com.vaultnote.core.files.AttachmentFilenamePolicy
 import com.vaultnote.databinding.DialogRenameAttachmentBinding
 import com.vaultnote.databinding.FragmentAttachmentViewerBinding
@@ -77,7 +77,13 @@ class AttachmentViewerFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         val currentBinding = requireNotNull(binding)
-        val adapter = AttachmentViewerPageAdapter(requireContext().appContainer().imageLoader)
+        val adapter = AttachmentViewerPageAdapter(
+            AttachmentPreviews(
+                requireContext(),
+                requireContext().appContainer().imageLoader,
+                viewLifecycleOwner.lifecycleScope,
+            ),
+        )
         pagerAdapter = adapter
         currentBinding.attachmentPager.adapter = adapter
         currentBinding.attachmentPager.registerOnPageChangeCallback(pageCallback)

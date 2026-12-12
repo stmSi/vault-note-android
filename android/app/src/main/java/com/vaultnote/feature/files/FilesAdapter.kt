@@ -6,21 +6,20 @@ import android.view.ViewGroup
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
-import coil3.ImageLoader
-import coil3.load
-import coil3.request.Disposable
 import com.vaultnote.R
 import com.vaultnote.core.common.model.VaultAttachment
 import com.vaultnote.databinding.ItemVaultFileBinding
+import com.vaultnote.feature.viewer.AttachmentPreviews
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 import java.util.UUID
+import kotlinx.coroutines.Job
 
 internal class FilesAdapter(
-    private val imageLoader: ImageLoader,
+    private val previews: AttachmentPreviews,
     private val onOpen: (VaultAttachment) -> Unit,
 ) : ListAdapter<VaultAttachment, FilesAdapter.FileViewHolder>(DiffCallback) {
     private val dateFormatter = DateTimeFormatter
@@ -52,10 +51,10 @@ internal class FilesAdapter(
     inner class FileViewHolder(
         private val binding: ItemVaultFileBinding,
     ) : RecyclerView.ViewHolder(binding.root) {
-        private var thumbnailRequest: Disposable? = null
+        private var thumbnailRequest: Job? = null
 
         fun bind(file: VaultAttachment) = with(binding) {
-            thumbnailRequest?.dispose()
+            thumbnailRequest?.cancel()
             name.text = file.displayName
             val date = Instant.ofEpochMilli(file.createdAtEpochMillis)
                 .atZone(zoneId)
@@ -72,28 +71,15 @@ internal class FilesAdapter(
                 file.displayName,
             )
             root.setOnClickListener { onOpen(file) }
-            thumbnail.scaleType = if (file.mimeType.startsWith("image/")) {
-                android.widget.ImageView.ScaleType.CENTER_CROP
-            } else {
-                android.widget.ImageView.ScaleType.CENTER_INSIDE
-            }
-            thumbnail.setImageResource(iconFor(file.mimeType))
-            val thumbnailUri = file.thumbnailUri ?: return@with
             val size = root.resources.getDimensionPixelSize(R.dimen.file_list_thumbnail)
-            thumbnailRequest = thumbnail.load(thumbnailUri, imageLoader) { size(size, size) }
+            thumbnailRequest = previews.bind(thumbnail, file, size)
         }
 
         fun recycle() {
-            thumbnailRequest?.dispose()
+            thumbnailRequest?.cancel()
             thumbnailRequest = null
             binding.thumbnail.setImageDrawable(null)
             binding.root.setOnClickListener(null)
-        }
-
-        private fun iconFor(mimeType: String): Int = when {
-            mimeType.startsWith("image/") -> R.drawable.ic_image
-            mimeType == "application/pdf" -> R.drawable.ic_pdf
-            else -> R.drawable.ic_document
         }
     }
 

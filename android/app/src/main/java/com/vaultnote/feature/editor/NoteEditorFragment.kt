@@ -45,31 +45,32 @@ import com.vaultnote.app.MainNavigator
 import com.vaultnote.app.appContainer
 import com.vaultnote.core.common.AppError
 import com.vaultnote.core.common.VaultConstraints
-import com.vaultnote.core.common.model.VaultItemColor
-import com.vaultnote.core.common.model.NoteBlockType
 import com.vaultnote.core.common.model.DatedEntry
 import com.vaultnote.core.common.model.DatedEntryDraft
 import com.vaultnote.core.common.model.DatedEntryType
+import com.vaultnote.core.common.model.NoteBlockType
 import com.vaultnote.core.common.model.RecurrenceRule
 import com.vaultnote.core.common.model.RecurrenceUnit
+import com.vaultnote.core.common.model.VaultItemColor
 import com.vaultnote.core.common.toStyle
 import com.vaultnote.core.files.MAX_ATTACHMENTS_PER_IMPORT
 import com.vaultnote.databinding.FragmentNoteEditorBinding
 import com.vaultnote.feature.importing.CameraCaptureManager
+import com.vaultnote.feature.importing.ImportPreviewFragment
 import com.vaultnote.feature.importing.ImportSource
 import com.vaultnote.feature.importing.ImportSourceKind
-import com.vaultnote.feature.importing.IncomingImport
-import com.vaultnote.feature.importing.ImportPreviewFragment
 import com.vaultnote.feature.importing.ImportWarningReason
+import com.vaultnote.feature.importing.IncomingImport
 import com.vaultnote.feature.importing.PendingCameraCapture
 import com.vaultnote.feature.viewer.AttachmentDeleteWarningReason
+import com.vaultnote.feature.viewer.AttachmentPreviews
 import com.vaultnote.feature.viewer.AttachmentViewerFragment
-import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import kotlinx.coroutines.launch
 
 class NoteEditorFragment : Fragment() {
     private var binding: FragmentNoteEditorBinding? = null
@@ -199,7 +200,11 @@ class NoteEditorFragment : Fragment() {
 
     private fun configureAttachments(currentBinding: FragmentNoteEditorBinding) {
         val adapter = EditorAttachmentAdapter(
-            imageLoader = requireContext().appContainer().imageLoader,
+            previews = AttachmentPreviews(
+                requireContext(),
+                requireContext().appContainer().imageLoader,
+                viewLifecycleOwner.lifecycleScope,
+            ),
             onAdd = ::showAttachmentSourceChooser,
             onOpen = { attachment ->
                 (activity as? MainNavigator)?.openAttachment(attachment.id)

@@ -268,3 +268,121 @@ fn plain_setup_import_then_encrypt(cx: &mut TestAppContext) {
         "Journal"
     );
 }
+
+fn two_page_pdf() -> Vec<u8> {
+    use std::fmt::Write;
+    let mut pdf = String::from("%PDF-1.4\n");
+    let mut offsets = Vec::new();
+    let first = "1 0 0 rg 0 0 300 150 re f\n";
+    let second = "0 0 1 rg 0 0 300 150 re f\n";
+    for object in [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /Resources <<>> /MediaBox [0 0 300 150] /Contents 5 0 R >>"
+            .to_owned(),
+        "<< /Type /Page /Parent 2 0 R /Resources <<>> /MediaBox [0 0 300 150] /Contents 6 0 R >>"
+            .to_owned(),
+        format!("<< /Length {} >>\nstream\n{first}endstream", first.len()),
+        format!("<< /Length {} >>\nstream\n{second}endstream", second.len()),
+    ] {
+        offsets.push(pdf.len());
+        writeln!(pdf, "{} 0 obj\n{object}\nendobj", offsets.len()).unwrap();
+    }
+    let start = pdf.len();
+    pdf.push_str("xref\n0 7\n0000000000 65535 f \n");
+    for offset in offsets {
+        writeln!(pdf, "{offset:010} 00000 n ").unwrap();
+    }
+    writeln!(
+        pdf,
+        "trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n{start}\n%%EOF"
+    )
+    .unwrap();
+    pdf.into_bytes()
+}
+
+#[gpui::test]
+fn encrypted_attachment_strip_opens_zooms_and_locks(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let photo = dir.path().join("photo.png");
+    let pdf = dir.path().join("two pages.pdf");
+    let bad = dir.path().join("bad.jpg");
+    ::image::RgbaImage::from_pixel(160, 80, ::image::Rgba([12, 100, 172, 255]))
+        .save(&photo)
+        .unwrap();
+    std::fs::write(&pdf, two_page_pdf()).unwrap();
+    std::fs::write(&bad, b"no image").unwrap();
+    let rt = Arc::new(RuntimeState::new(dir.path().join("vaultnote.db")).unwrap());
+    let auth = rt.initialize("disposable vault password").unwrap();
+    let (image, page, broken) = rt
+        .with_services(|s| {
+            let n = s.vault.create_note()?;
+            Ok((
+                s.attachments.import_from(&n.id, &photo)?,
+                s.attachments.import_from(&n.id, &pdf)?,
+                s.attachments.import_from(&n.id, &bad)?,
+            ))
+        })
+        .unwrap();
+    let pool = tokio::runtime::Runtime::new().unwrap();
+    cx.update(gpui_component::init);
+    cx.update(super::view::apply_theme);
+    let mut view = None;
+    let (_root, cx) = cx.add_window_view(|w, cx| {
+        let vault = cx.new(|cx| Vault::new(rt.clone(), pool.handle().clone(), auth, w, cx));
+        view = Some(vault.clone());
+        Root::new(vault, w, cx)
+    });
+    let view = view.unwrap();
+    let wait = |cx: &mut VisualTestContext, condition: fn(&Vault) -> bool| {
+        let start = std::time::Instant::now();
+        loop {
+            cx.run_until_parked();
+            if cx.update(|_, cx| condition(view.read(cx))) {
+                break;
+            }
+            assert!(start.elapsed().as_secs() < 15);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    };
+    wait(cx, |v| v.gallery.thumbs.len() == 3);
+    let selector = cx.update(|_, cx| {
+        let v = view.read(cx);
+        let thumbs = &v.gallery.thumbs;
+        assert!(thumbs[&broken.id].is_none());
+        let first = thumbs[&page.id].as_ref().unwrap();
+        assert_eq!(&first.as_bytes(0).unwrap()[4000..4004], &[0, 0, 255, 255]);
+        assert_eq!(
+            &thumbs[&image.id].as_ref().unwrap().as_bytes(0).unwrap()[..4],
+            &[172, 100, 12, 255]
+        );
+        let index = v
+            .editor
+            .as_ref()
+            .unwrap()
+            .files
+            .iter()
+            .position(|f| f.id == image.id)
+            .unwrap();
+        ["attachment-0", "attachment-1", "attachment-2"][index]
+    });
+    click(cx, selector);
+    wait(cx, |v| {
+        v.gallery.viewer.as_ref().is_some_and(|a| !a.loading)
+    });
+    click(cx, "zoom-in");
+    let zoom = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| view.read(cx).gallery.viewer.as_ref().unwrap().zoom)
+    };
+    assert!(zoom(cx) > 1.);
+    cx.simulate_keystrokes("0");
+    assert_eq!(zoom(cx), 1.);
+    cx.simulate_keystrokes("escape");
+    assert!(cx.update(|_, cx| view.read(cx).gallery.viewer.is_none()));
+    click(cx, selector);
+    cx.simulate_keystrokes("cmd-l");
+    cx.update(|_, cx| {
+        let v = view.read(cx);
+        assert!(!v.auth.unlocked && v.gallery.viewer.is_none() && v.gallery.thumbs.is_empty());
+    });
+}

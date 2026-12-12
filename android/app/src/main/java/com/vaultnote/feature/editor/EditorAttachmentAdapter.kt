@@ -5,13 +5,12 @@ import android.view.ViewGroup
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
-import coil3.ImageLoader
-import coil3.load
-import coil3.request.Disposable
 import com.vaultnote.R
 import com.vaultnote.core.common.model.VaultAttachment
 import com.vaultnote.databinding.ItemEditorAddAttachmentBinding
 import com.vaultnote.databinding.ItemEditorAttachmentBinding
+import com.vaultnote.feature.viewer.AttachmentPreviews
+import kotlinx.coroutines.Job
 
 internal sealed interface EditorAttachmentRow {
     data object Add : EditorAttachmentRow
@@ -19,7 +18,7 @@ internal sealed interface EditorAttachmentRow {
 }
 
 internal class EditorAttachmentAdapter(
-    private val imageLoader: ImageLoader,
+    private val previews: AttachmentPreviews,
     private val onAdd: () -> Unit,
     private val onOpen: (VaultAttachment) -> Unit,
 ) : ListAdapter<EditorAttachmentRow, RecyclerView.ViewHolder>(DiffCallback) {
@@ -47,7 +46,7 @@ internal class EditorAttachmentAdapter(
 
             TYPE_ATTACHMENT -> AttachmentViewHolder(
                 ItemEditorAttachmentBinding.inflate(inflater, parent, false),
-                imageLoader,
+                previews,
                 onOpen,
             )
 
@@ -78,39 +77,29 @@ internal class EditorAttachmentAdapter(
 
     private class AttachmentViewHolder(
         private val binding: ItemEditorAttachmentBinding,
-        private val imageLoader: ImageLoader,
+        private val previews: AttachmentPreviews,
         private val onOpen: (VaultAttachment) -> Unit,
     ) : RecyclerView.ViewHolder(binding.root) {
-        private var disposable: Disposable? = null
+        private var disposable: Job? = null
 
         fun bind(attachment: VaultAttachment) {
-            disposable?.dispose()
+            disposable?.cancel()
             binding.name.text = attachment.displayName
             binding.root.contentDescription = binding.root.context.getString(
                 R.string.open_attachment_content_description,
                 attachment.displayName,
             )
             binding.root.setOnClickListener { onOpen(attachment) }
-            binding.thumbnail.setImageResource(iconFor(attachment.mimeType))
             binding.thumbnail.contentDescription = null
-            val thumbnail = attachment.thumbnailUri ?: return
-            val size = binding.root.resources.getDimensionPixelSize(R.dimen.editor_attachment_thumbnail)
-            disposable = binding.thumbnail.load(thumbnail, imageLoader) {
-                size(size, size)
-            }
+            val size = binding.root.resources.getDimensionPixelSize(R.dimen.editor_attachment_card_width)
+            disposable = previews.bind(binding.thumbnail, attachment, size)
         }
 
         fun recycle() {
-            disposable?.dispose()
+            disposable?.cancel()
             disposable = null
             binding.thumbnail.setImageDrawable(null)
             binding.root.setOnClickListener(null)
-        }
-
-        private fun iconFor(mimeType: String): Int = when {
-            mimeType.startsWith("image/") -> R.drawable.ic_image
-            mimeType == "application/pdf" -> R.drawable.ic_pdf
-            else -> R.drawable.ic_document
         }
     }
 

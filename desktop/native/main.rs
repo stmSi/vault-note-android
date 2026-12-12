@@ -3,6 +3,7 @@ mod art;
 mod editor;
 mod local;
 mod network;
+mod preview;
 mod view;
 
 use editor::Editor;
@@ -64,6 +65,9 @@ enum Cmd {
     Restore,
     Attach,
     Export(String),
+    Preview(String),
+    ClosePreview,
+    Zoom(i8),
     Add(bool),
     Check(usize),
     Remove(usize),
@@ -96,6 +100,7 @@ struct Vault {
     offset: usize,
     items: Vec<VaultItemSummary>,
     editor: Option<Editor>,
+    gallery: preview::Gallery,
     dirty: bool,
     save_due: Option<Instant>,
     search_due: Option<Instant>,
@@ -151,6 +156,7 @@ impl Vault {
             offset: 0,
             items: vec![],
             editor: None,
+            gallery: preview::Gallery::default(),
             dirty: false,
             save_due: None,
             search_due: None,
@@ -184,6 +190,25 @@ impl Vault {
         cx.intercept_keystrokes(move |event, w, cx| {
             let k = &event.keystroke;
             let _ = target.update(cx, |v, cx| {
+                if v.gallery.viewer.is_some() {
+                    let command = match k.key.as_str() {
+                        "escape" => Some(Cmd::ClosePreview),
+                        "+" | "=" => Some(Cmd::Zoom(1)),
+                        "-" => Some(Cmd::Zoom(-1)),
+                        "0" => Some(Cmd::Zoom(0)),
+                        "w" if k.modifiers.platform || k.modifiers.control => {
+                            Some(Cmd::ClosePreview)
+                        }
+                        "q" if k.modifiers.platform || k.modifiers.control => Some(Cmd::Quit),
+                        "l" if k.modifiers.platform || k.modifiers.control => Some(Cmd::Lock),
+                        _ => None,
+                    };
+                    if let Some(command) = command {
+                        v.dispatch(command, w, cx);
+                    }
+                    cx.stop_propagation();
+                    return;
+                }
                 if k.key == "tab" {
                     if k.modifiers.shift {
                         w.focus_prev()
@@ -501,6 +526,18 @@ impl Vault {
             }
         }
         match cmd {
+            Cmd::Preview(id) => self.open_preview(id, w, cx)?,
+            Cmd::ClosePreview => self.close_preview(w),
+            Cmd::Zoom(direction) => {
+                if let Some(viewer) = &mut self.gallery.viewer {
+                    let factor = match direction {
+                        0 => 0.,
+                        1 => 1.5,
+                        _ => 1. / 1.5,
+                    };
+                    viewer.adjust(preview::Viewer::viewport(w), factor, Point::default());
+                }
+            }
             Cmd::Encrypt | Cmd::ImportBackup => self.begin_operation(cmd, w, cx)?,
             Cmd::Lock => {
                 if self.auth.encryption_mode != VaultEncryptionMode::Password {
@@ -513,6 +550,7 @@ impl Vault {
                     j.abort()
                 }
                 self.auth = self.runtime.lock()?;
+                self.sync_gallery(w, cx);
                 self.items.clear();
                 if !self.dirty {
                     self.editor = None
