@@ -1,95 +1,80 @@
-# VaultNote for Windows and Linux
+# VaultNote Desktop
 
-This directory contains the Tauri 2 desktop client. Rust owns persistence, SQL, encryption, key derivation, native file dialogs, backup processing, validation, and fake synchronization. Svelte receives bounded typed models and never receives a database key, SQL statement, attachment path, or arbitrary filesystem path.
+The native client uses Rust and GPUI. It works offline and can host an encrypted relay for the Android app on your local network. This build has been tested on Apple silicon. Windows and Linux builds of the GPUI client are unverified.
 
-## Included
+## Use the app
 
-- A Packing tab with separate named lists, per-item checkboxes, packed counts, item removal, and confirmed reset for reuse. Packing lists save in the vault and participate in backup and sync; both clients understand the version-3 note document marker.
-- Active, archived, and trashed note lists with loading, empty, content, and error states.
-- Plain-text note creation/editing with serialized 400 ms autosave and explicit retry state.
-- Pin, favorite, archive, soft-delete, restore, attachment import/export, and filename search.
-- SQLite schema v5 with optional SQLCipher encryption, forward migrations, and FTS5 prefix search. SQLite remains the offline source of truth.
-- Persistent per-item synchronization operations and a deterministic local fake-sync pass.
-- First-run choice between password-encrypted and explicitly unencrypted local storage. No OS credential manager is required.
-- Rust-only SQLCipher/attachment key material in password mode; unencrypted mode uses no hidden key or password.
-- Password-encrypted `.vnb` export/restore compatible with VaultNote's Android encrypted format v1 for note records and supported attachment types.
-- Strict production CSP, packaged assets only, an empty Tauri capability permission list, and typed validated commands.
+Open **VaultNote.app** or run `cargo run --locked` in this directory. On first launch choose **Sync from Android**, **Create a new vault**, or **Import a backup**. All three let you choose how the desktop copy is stored.
 
-## Architecture
+- **Encrypted** is the default. Choose a password of 12 to 128 characters. Losing the password or the local vault key file prevents recovery of the encrypted database.
+- **Unencrypted** opens without a password. Anyone with access to the vault files can read the notes and attachments. Sync traffic is still encrypted. After restarting, choose **Unlock sync** and enter your separate sync password.
+- **Encrypt vault** in the sidebar adds a password later. Keep enough free space for a second copy and leave the app open during conversion. VaultNote checks the new database and each attachment before switching. Previous exports, backups and filesystem snapshots are unaffected. After conversion enter your sync password once to resume an existing pairing.
 
-```text
-Svelte UI state
-  → typed invoke wrapper
-    → validated Tauri command
-      → service/authentication boundary
-        → Rust repository, crypto, backup, or native dialog
-          → SQLite transaction / mode-matched attachment store
+### Import a backup
+
+Choose **Import a backup** on the welcome screen or in an empty Notes view before pairing. Select the desktop storage mode and a VaultNote `.vnb` file. Encrypted backups require their original password even if desktop storage is unencrypted. Review the file and confirm the import. Imports create independent copies with new IDs. For ongoing two-way sync use **Sync from Android** directly to avoid duplicate notes.
+
+### Write and organize
+
+- Choose **New note** to write. The editor saves locally after you stop typing for about 350 ms. You can also click **Save now**.
+- Use **Checklist item** for tasks or **Packing lists → New list** for a reusable packing list. Protected text from Android stays read-only.
+- Press Return in the title to move to the first editable line. Use the panel button at the top right for a wider writing area.
+- Pin notes at the top of a list. Star notes and packing lists to find them together in **Favorites**. Archived and trashed items stay in their own sections.
+- Hover over a toolbar icon for its name. Use **Attach file** to import files. Exported copies are ordinary plaintext files.
+- Search across notes, or use the page controls to browse a large library.
+- If a phone edit arrives during typing, **Keep text copy** saves your draft separately. Attachments stay with the original. A failed save can leave a draft in memory until you unlock and retry. Force-quitting loses unsaved edits.
+
+| Shortcut on Mac | Action |
+| --- | --- |
+| ⌘N | Create a note or packing list |
+| ⌘K | Focus search |
+| ⌘S | Save now |
+| ⌘. | Toggle focus mode |
+| ⌘L | Lock a password-protected vault |
+| ⌘W or ⌘Q | Save and quit |
+| Esc | Leave focus mode or Device sync |
+
+Use Ctrl in place of Command on other platforms. The GPUI client displays dates from existing notes. Editing reminders, calendar views, OCR, and backup export have no native controls yet.
+
+## Pair Android
+
+1. Connect the phone and computer to the same trusted Wi-Fi network. On the welcome screen choose **Sync from Android**, pick a storage mode and continue. In an existing vault select **Device sync**.
+2. Choose and confirm a separate sync password of at least eight characters. Keep it for manual pairing and recovery. Select **Enable LAN sync**. Allow local network access for VaultNote if prompted.
+3. In the Android app, open **Settings → Sync status → Find VaultNote Desktop**. Grant local network access if prompted.
+4. Compare the six digits on both devices. Select **Codes match · Approve** on the computer only if the codes match and you initiated this request.
+5. Press **Sync now** on Android. Select **Open vault** when the first items arrive. The desktop checks every 3 seconds while waiting for the first items on the setup screen, then every 15 seconds while unlocked and idle between edits. You can also use **Sync now** on the computer.
+
+**If discovery fails**, choose **Reveal manual pairing details** on the computer and **Manual pairing and recovery** on Android. Enter the displayed LAN host, port, vault ID and TLS fingerprint. Compare the complete fingerprint before confirming it. Enter the phone pairing token and the separate sync password. The display hides after 90 seconds. The token remains valid, so keep it private.
+
+Hosting starts again when you open an enabled vault. Locking the vault stops the local client from reading and applying changes. Paired devices can still exchange encrypted data with the relay. **Pause hosting** stops it for the rest of this session or until you resume. Quitting stops the relay. Avoid guest Wi-Fi networks that isolate devices. There is no need to forward ports on your router.
+
+See [sync behavior and limits](docs/production-sync-requirements.md) for authentication, conflict handling, queue retries, and attachment limits.
+
+## Build and verify
+
+Use Rust 1.96 or newer with Cargo. On macOS install the Xcode command line tools. The GPUI build uses runtime shaders and embeds its assets. SQLCipher uses vendored OpenSSL.
+
+```sh
+cd desktop
+cargo run --locked
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+./scripts/package-macos.sh
 ```
 
-Every note mutation commits its local revision, derived FTS document, sync status, and coalesced durable operation in one transaction. A failed or absent sync pass cannot lose a local edit. Identical autosaves are no-ops.
+The script produces an ad hoc signed `target/release/VaultNote.app` and a ZIP for the build machine's architecture. Distribution outside the local machine requires separate signing and notarization work.
 
-In password mode, the vault password is processed by Argon2id with a random 128-bit salt, 64 MiB of memory, three iterations, and one lane. Rust derives the 256-bit SQLCipher/attachment key in memory. A fixed private `vault-key.json` file stores only the salt, bounded KDF parameters, and a verifier; it stores neither the password nor the database key. The password is required after every process launch and cannot be recovered.
+For isolated testing, use a fresh directory and a disposable vault password.
 
-In unencrypted mode, `vaultnote.db` remains ordinary readable SQLite and attachments are stored as readable files inside the fixed application-data directory. A private `vault-plaintext.json` marker records the deliberate mode choice. There is no password, derived key, hidden random key, or Lock action. SQL and filesystem paths remain behind validated Rust commands in both modes.
-
-In password mode, attachment ciphertext uses per-record HKDF-derived keys and chunked AES-256-GCM. In unencrypted mode, attachment copies remain plaintext. Imports and exports use Rust native dialogs; paths are never accepted from or returned to Svelte. Backup v1 remains password encrypted in either mode and uses PBKDF2-HMAC-SHA256 (600,000 iterations), independently nonced AES-256-GCM entries, path/manifest authenticated data, SHA-256 transport checks, strict ZIP paths, size limits, and atomic final writes where the destination filesystem supports rename.
-
-## Run in development
-
-Requirements:
-
-- Rust 1.88 or newer.
-- Node.js supported by Vite 8.
-- Linux: GTK 3, WebKitGTK 4.1, XDG Desktop Portal with a desktop file-picker backend, OpenSSL, and normal native build tools.
-- Windows: Microsoft C++ Build Tools and WebView2. Windows has not been compiled in this workspace.
-
-From this directory:
-
-```bash
-npm install
-npm run tauri dev
+```sh
+VAULTNOTE_DATA_DIR="$(mktemp -d)" cargo run --locked
 ```
 
-On first launch, choose one mode:
+A useful smoke test is to create one note per device, verify both bodies, quit and unlock the desktop, and edit the same note from the phone. Test automatic discovery on a real LAN. An emulator can use the host alias `10.0.2.2` for manual pairing even if multicast discovery fails.
 
-- **Password encryption (recommended):** enter a 12–128 character vault password. An existing readable plaintext desktop database is atomically migrated to SQLCipher; subsequent launches require the same password.
-- **No password or encryption:** SQLite and attachments remain plaintext and the vault opens automatically on later launches.
+## Storage and migration
 
-KDE Wallet, GNOME Keyring, Secret Service, and Windows Credential Manager are not used in either mode.
+The GPUI executable in `native/` shares the Rust backend declared in `src-tauri/src/core.rs`. It uses the existing desktop app data folder, including the database, key files, attachments, and relay identity. On macOS this is `~/Library/Application Support/com.vaultnote.desktop`. Use only one client at a time. Back up the closed vault directory before trying a new build with existing data. Existing unencrypted vaults stay unencrypted until you select **Encrypt vault**.
 
-Linux file selection uses the asynchronous XDG Desktop Portal picker. File and backup paths stay inside Rust and are never returned to Svelte; database or file processing starts only after the portal returns a selection.
-
-## Verify and build
-
-```bash
-npm run check
-npm test
-npm run build
-
-cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
-cargo check --manifest-path src-tauri/Cargo.toml --all-targets
-cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --all-features -- -D warnings
-cargo test --manifest-path src-tauri/Cargo.toml --all-targets
-
-npm run bundle:linux
-```
-
-`bundle:linux` sets `NO_STRIP=1` for linuxdeploy. This is needed on current Arch Linux libraries containing `.relr.dyn`, which the older strip binary embedded in linuxdeploy cannot read. Rust's release profile still strips the application binary; this switch only prevents linuxdeploy from re-stripping bundled system libraries.
-
-Linux bundles are written below `src-tauri/target/release/bundle/` as `.deb`, `.rpm`, and `.AppImage` artifacts.
-
-## Security and compatibility limits
-
-- The vault password is the root of local encryption. Losing it or `vault-key.json` makes the database and attachments unrecoverable without a verified encrypted backup.
-- The salt and verifier permit offline password guessing if copied, so password strength matters. Argon2id raises the cost but cannot protect a weak password.
-- Unencrypted mode provides no confidentiality at rest. Any person or program that can read the application-data directory can read or modify notes and attachments with ordinary SQLite/file tools.
-- Switching an existing vault between encrypted and unencrypted modes is not currently supported. Use a verified encrypted backup before replacing a vault configuration.
-- A compromised account, desktop session, OS, or process can capture the entered password or observe unlocked content.
-- A migrated legacy plaintext SQLite file is replaced atomically and logically deleted, but flash storage cannot guarantee forensic erasure of old blocks.
-- Backup restore imports independent local copies and never overwrites existing item or attachment IDs.
-- Desktop restore accepts encrypted backup v1 only, caps archives at 512 MiB, accepts `NOTE` items, and accepts the attachment extensions listed in the UI import dialog. Android plaintext backup v2 and larger/mixed-item archives are rejected rather than partially restored.
-- Backup entry encryption currently authenticates one bounded entry in memory. The 512 MiB archive and 100 MiB attachment limits bound memory use, but large restores can still require substantial RAM.
-- Production network sync is not implemented. The repository has no server base URL, endpoint/wire contract, or authentication lifecycle. See [production sync requirements](docs/production-sync-requirements.md).
-- RustSec reports no known vulnerabilities in the final lockfile, but reports upstream warnings for Tauri's required GTK3/GLib stack (including an unsound `glib::VariantStrIter` API the app does not call) and several unmaintained transitive build/runtime crates. Removing those warnings requires Tauri/Wry to migrate its Linux WebKit backend; track them when upgrading Tauri.
-
-Dependencies are locked in `package-lock.json` and `src-tauri/Cargo.lock`.
+The older Svelte/Tauri app remains available during migration. Its Linux bundle workflow still uses `npm ci`, `npm run build`, and `npm run bundle:linux`. For the legacy development UI run `npm run tauri dev`. The GPUI executable builds with Cargo alone.

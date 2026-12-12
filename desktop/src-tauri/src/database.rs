@@ -378,7 +378,7 @@ fn migrate_plaintext_database(path: &Path, key: &[u8; 32]) -> Result<(), AppErro
     result
 }
 
-fn export_encrypted_copy(
+pub(crate) fn export_encrypted_copy(
     source: &Path,
     destination: &Path,
     key: &[u8; 32],
@@ -452,7 +452,7 @@ fn raw_key_literal(key: &[u8; 32]) -> String {
 }
 
 #[cfg(unix)]
-fn sync_directory(directory: Option<&Path>) -> Result<(), AppError> {
+pub(crate) fn sync_directory(directory: Option<&Path>) -> Result<(), AppError> {
     if let Some(directory) = directory {
         File::open(directory)?.sync_all()?;
     }
@@ -460,7 +460,7 @@ fn sync_directory(directory: Option<&Path>) -> Result<(), AppError> {
 }
 
 #[cfg(not(unix))]
-fn sync_directory(_directory: Option<&Path>) -> Result<(), AppError> {
+pub(crate) fn sync_directory(_directory: Option<&Path>) -> Result<(), AppError> {
     Ok(())
 }
 

@@ -1,0 +1,23 @@
+// Shared storage, encryption and LAN protocol. No webview dependency.
+pub mod attachment_viewer;
+pub mod backup;
+pub mod crypto;
+pub mod database;
+pub mod embedded_relay;
+pub mod error;
+pub mod hosting;
+pub mod lan_discovery;
+pub mod models;
+pub mod nearby_pairing;
+pub mod relay_client;
+pub mod repository;
+pub mod runtime;
+pub mod services;
+pub mod storage;
+pub mod sync_credentials;
+pub mod sync_crypto;
+pub mod sync_engine;
+pub mod sync_store;
+pub mod sync_wire;
+pub mod validation;
+pub mod vault_key;

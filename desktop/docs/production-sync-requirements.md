@@ -4,8 +4,8 @@ VaultNote Desktop implements protocol 3 against the opaque HTTPS relay in `sync-
 
 ## Implemented behavior
 
-- The normal Android-to-desktop path needs no separately installed relay. VaultNote Desktop embeds the same protocol-3 relay library, creates its private identity under the desktop app-data directory, binds to the LAN, and advertises itself through mDNS after the user selects **Start phone sync**.
-- Once enabled, the embedded host starts asynchronously on later desktop launches. It remains available while the desktop process is running, including while a password-protected local vault is locked, because the host stores only opaque encrypted relay records and has no sync content key.
+- The normal Android-to-desktop path needs no separately installed relay. VaultNote Desktop embeds the same protocol-3 relay library, creates its private identity under the desktop app-data directory, binds to the LAN, and advertises itself through mDNS after the user selects **Device sync → Enable LAN sync** in GPUI.
+- Once enabled, the embedded host starts asynchronously when the GPUI vault opens. It remains available while the desktop process is running, including while a password-protected local vault is locked, because the host stores only opaque encrypted relay records and has no sync content key.
 - First enablement self-pairs the desktop client. Android then discovers the desktop, creates an ephemeral P-256 ECDH request, and shows the same transcript-derived six-digit safety code as Desktop. One desktop approval transfers the token and existing sync master key through transcript-bound AES-256-GCM; Android users do not paste a token or type the sync password.
 - A standalone `sync-server` remains supported for advanced always-on or multi-desktop deployments, but it is not required for ordinary local-network use.
 - Manual pairing requires host, port, relay token, sync password, vault identity, pinned TLS SHA-256 fingerprint, and explicit fingerprint confirmation.
@@ -24,11 +24,11 @@ The normative wire contract, TLS rules, envelope layout, revision behavior, atta
 
 ## Security boundaries
 
-The relay is a rendezvous and durable opaque store, not a trusted content endpoint. It can observe vault and object identifiers, ciphertext sizes, revisions, request timing, IP addresses, and tombstones. It cannot decrypt item metadata or attachments without the sync password.
+The relay stores and forwards encrypted content. It can observe vault and object identifiers, ciphertext sizes, revisions, request timing, IP addresses, and tombstones. It cannot decrypt item metadata or attachments without the sync password.
 
 mDNS is only a reachability hint. Nearby trust comes from the matching safety code derived from ECDH plus the complete client key, server key, request ID, vault ID, and certificate fingerprint. Key substitution changes the code. After approval, certificate verification validates the exact transferred pin and a valid certificate signature before the bearer token is used for ordinary sync.
 
-The sync password is not persisted. Manual pairing fields are cleared after each attempt. Nearby requests expose only a device label, expiry, and safety code to JavaScript; stored tokens, sync keys, decrypted relay payloads, raw private responses, and attachment plaintext paths are never returned to JavaScript. Local vault compromise while unlocked and a compromised client process remain outside the protection boundary.
+The sync password is not persisted. GPUI reveals the manual pairing token on request for up to 90 seconds. Leaving the pairing view or locking the vault hides it. Nearby requests expose only a device label, expiry, and safety code to JavaScript; stored tokens, sync keys, decrypted relay payloads, raw private responses, and attachment plaintext paths are never returned to JavaScript. Local vault compromise while unlocked and a compromised client process remain outside the protection boundary.
 
 ## Operational limits
 
@@ -38,7 +38,7 @@ The sync password is not persisted. Manual pairing fields are cleared after each
 - Queue retry delay: 5 seconds doubling to a 6-hour cap.
 - Queue lease: 60 seconds.
 
-Phone hotspots and some access points suppress multicast, so Android retains manual host/port entry as a fallback. A desktop firewall may require one approval for inbound VaultNote traffic. Automatic client sync runs every 45 seconds only while both the local vault and sync credentials are unlocked; the embedded opaque host itself can remain available while the local vault is locked.
+Phone hotspots and some access points suppress multicast, so Android retains manual host/port entry as a fallback. A desktop firewall may require one approval for inbound VaultNote traffic. GPUI polls every 15 seconds while the vault and sync credentials are unlocked. It waits for unsaved edits and other sync work to finish. The embedded host can continue serving encrypted records while the local vault is locked.
 
 ## Focused verification
 

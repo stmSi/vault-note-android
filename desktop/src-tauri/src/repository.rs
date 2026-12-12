@@ -21,11 +21,12 @@ pub trait VaultRepository: Send + Sync {
         &self,
         section: VaultSection,
         limit: usize,
-    ) -> Result<Vec<VaultItemSummary>, AppError>;
-    fn get_note(&self, id: &str) -> Result<VaultNote, AppError>;
-    fn create_note(&self, title: &str, body: &str, now: i64) -> Result<String, AppError>;
-    fn create_packing_list(&self, now: i64) -> Result<String, AppError>;
-    fn save_note(&self, id: &str, title: &str, body: &str, now: i64) -> Result<bool, AppError>;
+    ) -> Result<Vec<VaultItemSummary>, AppError> {
+        self.list_page(section, limit, 0)
+    }
+    fn search(&self, expression: &str, limit: usize) -> Result<Vec<SearchResult>, AppError> {
+        self.search_page(expression, limit, 0)
+    }
     fn save_structured_note(
         &self,
         id: &str,
@@ -33,7 +34,29 @@ pub trait VaultRepository: Send + Sync {
         body: &str,
         body_document_json: &str,
         now: i64,
-    ) -> Result<bool, AppError>;
+    ) -> Result<bool, AppError> {
+        self.save_checked(id, title, body, body_document_json, now, None)
+            .map(|(_, changed)| changed)
+    }
+    fn list_page(
+        &self,
+        section: VaultSection,
+        limit: usize,
+        offset: usize,
+    ) -> Result<Vec<VaultItemSummary>, AppError>;
+    fn get_note(&self, id: &str) -> Result<VaultNote, AppError>;
+    fn create_note(&self, title: &str, body: &str, now: i64) -> Result<String, AppError>;
+    fn create_packing_list(&self, now: i64) -> Result<String, AppError>;
+    fn save_note(&self, id: &str, title: &str, body: &str, now: i64) -> Result<bool, AppError>;
+    fn save_checked(
+        &self,
+        id: &str,
+        title: &str,
+        body: &str,
+        body_document_json: &str,
+        now: i64,
+        expected: Option<&VaultNote>,
+    ) -> Result<(VaultNote, bool), AppError>;
     fn save_dated_entry(
         &self,
         item_id: &str,
@@ -55,7 +78,12 @@ pub trait VaultRepository: Send + Sync {
     fn set_archived(&self, id: &str, value: bool, now: i64) -> Result<bool, AppError>;
     fn move_to_trash(&self, id: &str, now: i64) -> Result<bool, AppError>;
     fn restore(&self, id: &str, now: i64) -> Result<bool, AppError>;
-    fn search(&self, expression: &str, limit: usize) -> Result<Vec<SearchResult>, AppError>;
+    fn search_page(
+        &self,
+        expression: &str,
+        limit: usize,
+        offset: usize,
+    ) -> Result<Vec<SearchResult>, AppError>;
     fn sync_queue_status(&self) -> Result<SyncQueueStatus, AppError>;
     fn list_attachments(&self, parent_item_id: &str) -> Result<Vec<VaultAttachment>, AppError>;
     fn add_attachment(
@@ -114,10 +142,11 @@ impl SqliteVaultRepository {
 }
 
 impl VaultRepository for SqliteVaultRepository {
-    fn list_items(
+    fn list_page(
         &self,
         section: VaultSection,
         limit: usize,
+        offset: usize,
     ) -> Result<Vec<VaultItemSummary>, AppError> {
         self.database.with_connection(|connection| {
             let sql = match section {
@@ -140,7 +169,19 @@ impl VaultRepository for SqliteVaultRepository {
                     WHERE type = 'NOTE' AND deleted_at IS NULL AND is_archived = 0
                       AND instr(COALESCE(body_document_json, ''), '"packingList":true') = 0
                     ORDER BY is_pinned DESC, updated_at DESC, id ASC
-                    LIMIT ?1
+                    LIMIT ?1 OFFSET ?2
+                    "#
+                }
+                VaultSection::Favorites => {
+                    r#"
+                    SELECT id, type, color, title, substr(body, 1, 180), is_pinned,
+                           is_favorite, is_archived, created_at, updated_at, sync_status, deleted_at,
+                           NULL, 0
+                    FROM vault_items
+                    WHERE type = 'NOTE' AND deleted_at IS NULL AND is_archived = 0
+                      AND is_favorite = 1
+                    ORDER BY is_pinned DESC, updated_at DESC, id ASC
+                    LIMIT ?1 OFFSET ?2
                     "#
                 }
                 VaultSection::Packing => {
@@ -152,7 +193,7 @@ impl VaultRepository for SqliteVaultRepository {
                     WHERE type = 'NOTE' AND deleted_at IS NULL AND is_archived = 0
                       AND instr(COALESCE(body_document_json, ''), '"packingList":true') > 0
                     ORDER BY is_pinned DESC, updated_at DESC, id ASC
-                    LIMIT ?1
+                    LIMIT ?1 OFFSET ?2
                     "#
                 }
                 VaultSection::Archived => {
@@ -173,7 +214,7 @@ impl VaultRepository for SqliteVaultRepository {
                     FROM vault_items
                     WHERE type = 'NOTE' AND deleted_at IS NULL AND is_archived = 1
                     ORDER BY updated_at DESC, id ASC
-                    LIMIT ?1
+                    LIMIT ?1 OFFSET ?2
                     "#
                 }
                 VaultSection::Trash => {
@@ -184,36 +225,19 @@ impl VaultRepository for SqliteVaultRepository {
                     FROM vault_items
                     WHERE type = 'NOTE' AND deleted_at IS NOT NULL
                     ORDER BY deleted_at DESC, id ASC
-                    LIMIT ?1
+                    LIMIT ?1 OFFSET ?2
                     "#
                 }
             };
             let mut statement = connection.prepare_cached(sql)?;
-            let rows = statement.query_map([limit as i64], map_summary)?;
+            let rows = statement.query_map([limit as i64, offset as i64], map_summary)?;
             rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
         })
     }
 
     fn get_note(&self, id: &str) -> Result<VaultNote, AppError> {
-        self.database.with_connection(|connection| {
-            let mut note = connection
-                .query_row(
-                    r#"
-                    SELECT id, title, body, color, is_pinned, is_favorite, is_archived,
-                           created_at, updated_at, local_revision, remote_revision,
-                           last_synced_revision, sync_status, deleted_at, body_document_json
-                    FROM vault_items
-                    WHERE id = ?1 AND type = 'NOTE'
-                    LIMIT 1
-                    "#,
-                    [id],
-                    map_note,
-                )
-                .optional()?
-                .ok_or(AppError::NotFound)?;
-            note.dated_entries = load_dated_entries(connection, id)?;
-            Ok(note)
-        })
+        self.database
+            .with_connection(|connection| load_note(connection, id))
     }
 
     fn create_note(&self, title: &str, body: &str, now: i64) -> Result<String, AppError> {
@@ -270,17 +294,21 @@ impl VaultRepository for SqliteVaultRepository {
         })
     }
 
-    fn save_structured_note(
+    fn save_checked(
         &self,
         id: &str,
         title: &str,
         body: &str,
         body_document_json: &str,
         now: i64,
-    ) -> Result<bool, AppError> {
+        expected: Option<&VaultNote>,
+    ) -> Result<(VaultNote, bool), AppError> {
         self.database.with_connection(|connection| {
             let transaction = connection.transaction()?;
             let current = current_item(&transaction, id)?;
+            if expected.is_some() && current.deleted_at.is_some() {
+                return Err(AppError::SyncChangedLocally);
+            }
             require_editable(&current)?;
             let existing_document: Option<String> = transaction.query_row(
                 "SELECT body_document_json FROM vault_items WHERE id = ?1",
@@ -293,6 +321,16 @@ impl VaultRepository for SqliteVaultRepository {
                     reason: "Invalid note document".into(),
                 })?;
             let previous = current_note_document(&transaction, id)?;
+            // Compare the visible draft base inside the write transaction. A remote
+            // revision can arrive between the editor opening and its next autosave.
+            if let Some(base) = expected
+                && (base.id != id
+                    || base.title != current.title
+                    || base.body != current.body
+                    || base.body_document != previous)
+            {
+                return Err(AppError::SyncChangedLocally);
+            }
             if let Some(previous) = previous {
                 if previous.read_only
                     && (current.title != title || current.body != body || previous != next)
@@ -317,7 +355,7 @@ impl VaultRepository for SqliteVaultRepository {
                 && current.body == body
                 && existing_document.as_deref() == Some(body_document_json)
             {
-                return Ok(false);
+                return Ok((load_note(&transaction, id)?, false));
             }
             let revision = next_revision(current.local_revision)?;
             let updated_at = now.max(current.updated_at);
@@ -332,8 +370,9 @@ impl VaultRepository for SqliteVaultRepository {
             )?)?;
             refresh_fts(&transaction, id, title, body)?;
             enqueue_item_operation(&transaction, id, revision, "UPSERT_ITEM", updated_at)?;
+            let saved = load_note(&transaction, id)?;
             transaction.commit()?;
-            Ok(true)
+            Ok((saved, true))
         })
     }
 
@@ -625,7 +664,12 @@ impl VaultRepository for SqliteVaultRepository {
         })
     }
 
-    fn search(&self, expression: &str, limit: usize) -> Result<Vec<SearchResult>, AppError> {
+    fn search_page(
+        &self,
+        expression: &str,
+        limit: usize,
+        offset: usize,
+    ) -> Result<Vec<SearchResult>, AppError> {
         self.database.with_connection(|connection| {
             let mut statement = connection.prepare_cached(
                 r#"
@@ -648,15 +692,16 @@ impl VaultRepository for SqliteVaultRepository {
                 INNER JOIN vault_items v ON v.id = vault_items_fts.item_id
                 WHERE vault_items_fts MATCH ?1 AND v.type = 'NOTE' AND v.deleted_at IS NULL
                 ORDER BY bm25(vault_items_fts), v.is_pinned DESC, v.updated_at DESC, v.id ASC
-                LIMIT ?2
+                LIMIT ?2 OFFSET ?3
                 "#,
             )?;
-            let rows = statement.query_map(params![expression, limit as i64], |row| {
-                Ok(SearchResult {
-                    item: map_summary(row)?,
-                    snippet: row.get(14)?,
-                })
-            })?;
+            let rows =
+                statement.query_map(params![expression, limit as i64, offset as i64], |row| {
+                    Ok(SearchResult {
+                        item: map_summary(row)?,
+                        snippet: row.get(14)?,
+                    })
+                })?;
             rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
         })
     }
@@ -1586,6 +1631,26 @@ fn map_summary(row: &Row<'_>) -> rusqlite::Result<VaultItemSummary> {
         next_dated_entry_at_epoch_millis: row.get(12)?,
         has_overdue_entry: row.get::<_, i64>(13)? != 0,
     })
+}
+
+fn load_note(connection: &Connection, id: &str) -> Result<VaultNote, AppError> {
+    let mut note = connection
+        .query_row(
+            r#"
+                    SELECT id, title, body, color, is_pinned, is_favorite, is_archived,
+                           created_at, updated_at, local_revision, remote_revision,
+                           last_synced_revision, sync_status, deleted_at, body_document_json
+                    FROM vault_items
+                    WHERE id = ?1 AND type = 'NOTE'
+                    LIMIT 1
+                    "#,
+            [id],
+            map_note,
+        )
+        .optional()?
+        .ok_or(AppError::NotFound)?;
+    note.dated_entries = load_dated_entries(connection, id)?;
+    Ok(note)
 }
 
 fn map_note(row: &Row<'_>) -> rusqlite::Result<VaultNote> {

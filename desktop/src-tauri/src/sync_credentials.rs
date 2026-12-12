@@ -172,6 +172,13 @@ impl SyncCredentialStore {
             .map_err(|_| AppError::InvalidCredentials)?;
         let authentication_token = decode_secrets(&mut plaintext, false, None)
             .map_err(|_| AppError::InvalidCredentials)?;
+        // After local encryption, rewrap the verified pairing once so the
+        // desktop password will unlock it on subsequent launches.
+        if self.local_master_key.is_some() {
+            let mut public = connection.public;
+            public.protection = CredentialProtection::LocalVault;
+            return self.save_pairing(public, &authentication_token, master_key);
+        }
         *self.active.lock().map_err(|_| AppError::StateLock)? = Some(Arc::new(RelaySecrets {
             public: connection.public,
             authentication_token: Zeroizing::new(authentication_token),

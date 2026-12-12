@@ -42,6 +42,49 @@ impl VaultService {
             .list_items(parse_section(section)?, validate_limit(limit)?)
     }
 
+    pub fn page(
+        &self,
+        section: &str,
+        query: &str,
+        offset: usize,
+    ) -> Result<Vec<VaultItemSummary>, AppError> {
+        let limit = crate::validation::MAX_RESULTS;
+        if query.trim().is_empty() {
+            self.repository
+                .list_page(parse_section(section)?, limit, offset)
+        } else if let Some(expression) = compile_search_query(query)? {
+            Ok(self
+                .repository
+                .search_page(&expression, limit, offset)?
+                .into_iter()
+                .map(|r| r.item)
+                .collect())
+        } else {
+            Ok(vec![])
+        }
+    }
+
+    pub fn save_draft(
+        &self,
+        base: &VaultNote,
+        title: &str,
+        doc: &NoteBodyDocument,
+    ) -> Result<VaultNote, AppError> {
+        validate_id(&base.id)?;
+        let body = validate_note_document(title, doc)?;
+        let json = serde_json::to_string(doc).map_err(|_| AppError::InvalidState)?;
+        self.repository
+            .save_checked(
+                &base.id,
+                title,
+                &body,
+                &json,
+                now_epoch_millis()?,
+                Some(base),
+            )
+            .map(|(saved, _)| saved)
+    }
+
     pub fn get_note(&self, id: &str) -> Result<VaultNote, AppError> {
         validate_id(id)?;
         self.repository.get_note(id)

@@ -18,6 +18,9 @@ use crate::{
     vault_key::{MasterKey, PlaintextVaultStore, VaultKeyStore},
 };
 
+#[path = "encrypt_vault.rs"]
+mod encrypt_vault;
+
 pub struct RuntimeState {
     database_path: PathBuf,
     app_data_directory: PathBuf,
@@ -33,6 +36,7 @@ impl RuntimeState {
             .parent()
             .ok_or_else(|| std::io::Error::other("application data directory unavailable"))?
             .to_owned();
+        encrypt_vault::finish(&database_path)?;
         let embedded_relay = EmbeddedRelayHost::new(&app_data_directory)?;
         let state = Self {
             key_store: VaultKeyStore::new(&app_data_directory),

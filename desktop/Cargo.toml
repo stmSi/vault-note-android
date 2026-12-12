@@ -1,0 +1,65 @@
+[package]
+name = "vaultnote"
+version = "0.5.3"
+edition = "2024"
+rust-version = "1.96"
+publish = false
+
+[lib]
+name = "vaultnote_core"
+path = "src-tauri/src/core.rs"
+
+[[bin]]
+name = "vaultnote"
+path = "native/main.rs"
+
+[dependencies]
+gpui = { version = "=0.2.2", features = ["runtime_shaders"] }
+gpui-component = "=0.5.1"
+gpui-component-assets = "=0.5.1"
+dirs = "6"
+argon2 = { version = "0.5.3", features = ["std", "zeroize"] }
+aes-gcm = { version = "0.10.3", features = ["std", "zeroize"] }
+axum = "0.8.8"
+axum-server = { version = "0.8.0", features = ["tls-rustls"] }
+base64 = "0.22.1"
+chrono = "0.4.42"
+chrono-tz = "0.10.4"
+futures-util = "0.3.32"
+fs2 = "0.4.3"
+hkdf = "0.12.4"
+mdns-sd = { version = "0.20.3", default-features = false }
+openssl = "0.10.81"
+pbkdf2 = "0.12.2"
+p256 = { version = "0.13.2", features = ["ecdh"] }
+rand_core = { version = "0.6.4", features = ["getrandom"] }
+reqwest = { version = "0.13.4", default-features = false, features = ["json", "rustls", "stream"] }
+rfd = { version = "0.17.2", default-features = false }
+rustls = { version = "=0.23.36", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rusqlite = { version = "0.40.1", features = ["bundled-sqlcipher-vendored-openssl"] }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.151"
+sha2 = "0.10.9"
+subtle = "2.6.1"
+thiserror = "2.0.19"
+tokio = { version = "1.53.1", features = ["fs", "io-util", "rt-multi-thread", "sync", "time"] }
+tokio-util = { version = "0.7.19", features = ["io"] }
+uuid = { version = "1.23.5", features = ["serde", "v4"] }
+unicode-normalization = "0.1.24"
+zeroize = { version = "1.8.2", features = ["derive"] }
+zip = { version = "6.0.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+vaultnote-sync-server = { path = "../sync-server", default-features = false }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rfd = { version = "0.17.2", default-features = false, features = ["wayland", "xdg-portal"] }
+
+[dev-dependencies]
+gpui = { version = "=0.2.2", features = ["test-support"] }
+tempfile = "3.27.0"
+tower = { version = "0.5.3", features = ["util"] }
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = true

@@ -1198,6 +1198,8 @@ mod integration_tests {
         let storage = Storage::open(&relay_root, &config).expect("relay storage should open");
         let relay_state =
             RelayAppState::new(config.clone(), storage).expect("relay state should initialize");
+        // GPUI also brings in ring. Use the same provider as the pinned relay client.
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let tls = RustlsConfig::from_pem_file(
             relay_config::tls_certificate_path(&relay_root),
             relay_config::tls_private_key_path(&relay_root),

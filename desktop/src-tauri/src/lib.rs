@@ -1,25 +1,5 @@
-mod attachment_viewer;
-mod backup;
+include!("core.rs");
 mod commands;
-mod crypto;
-mod database;
-mod embedded_relay;
-mod error;
-mod lan_discovery;
-mod models;
-mod nearby_pairing;
-mod relay_client;
-mod repository;
-mod runtime;
-mod services;
-mod storage;
-mod sync_credentials;
-mod sync_crypto;
-mod sync_engine;
-mod sync_store;
-mod sync_wire;
-mod validation;
-mod vault_key;
 
 use runtime::RuntimeState;
 use tauri::Manager;
@@ -29,7 +9,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
-            let database_path = storage::prepare_database_path(app.handle())?;
+            let database_path = prepare_database_path(app.handle())?;
             let runtime = RuntimeState::new(database_path)?;
             let embedded_relay = runtime.embedded_relay();
             app.manage(runtime);
@@ -96,4 +76,15 @@ pub fn run() {
             eprintln!("VaultNote failed to start.");
             std::process::exit(1);
         });
+}
+
+pub fn prepare_database_path(
+    app: &tauri::AppHandle,
+) -> Result<std::path::PathBuf, error::AppError> {
+    let directory = app.path().app_data_dir().map_err(|_| {
+        error::AppError::Storage(std::io::Error::other("app data directory unavailable"))
+    })?;
+    std::fs::create_dir_all(&directory)?;
+    storage::harden_directory(&directory)?;
+    Ok(directory.join("vaultnote.db"))
 }

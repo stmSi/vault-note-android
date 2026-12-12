@@ -160,6 +160,7 @@ fn invalid(field: &'static str, reason: &str) -> AppError {
 pub fn parse_section(value: &str) -> Result<VaultSection, AppError> {
     match value {
         "active" => Ok(VaultSection::Active),
+        "favorites" => Ok(VaultSection::Favorites),
         "packing" => Ok(VaultSection::Packing),
         "archived" => Ok(VaultSection::Archived),
         "trash" => Ok(VaultSection::Trash),

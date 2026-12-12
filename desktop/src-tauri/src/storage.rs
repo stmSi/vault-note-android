@@ -1,18 +1,6 @@
-use std::{fs, path::PathBuf};
-
-use tauri::{AppHandle, Manager};
+use std::fs;
 
 use crate::error::AppError;
-
-pub fn prepare_database_path(app: &AppHandle) -> Result<PathBuf, AppError> {
-    let directory = app
-        .path()
-        .app_data_dir()
-        .map_err(|_| AppError::Storage(std::io::Error::other("app data directory unavailable")))?;
-    fs::create_dir_all(&directory)?;
-    harden_directory(&directory)?;
-    Ok(directory.join("vaultnote.db"))
-}
 
 pub fn harden_database_file(path: &std::path::Path) -> Result<(), AppError> {
     for suffix in ["", "-wal", "-shm"] {
@@ -27,14 +15,14 @@ pub fn harden_database_file(path: &std::path::Path) -> Result<(), AppError> {
 }
 
 #[cfg(unix)]
-pub(crate) fn harden_directory(path: &std::path::Path) -> Result<(), AppError> {
+pub fn harden_directory(path: &std::path::Path) -> Result<(), AppError> {
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
     Ok(())
 }
 
 #[cfg(not(unix))]
-pub(crate) fn harden_directory(_path: &std::path::Path) -> Result<(), AppError> {
+pub fn harden_directory(_path: &std::path::Path) -> Result<(), AppError> {
     Ok(())
 }
 

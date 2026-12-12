@@ -187,6 +187,8 @@ impl EmbeddedRelayHost {
         .map_err(|_| AppError::EmbeddedRelayUnavailable)?;
         let (config, authentication_token, relay_state, process_lock) = preparation;
 
+        // GPUI also brings in ring. Use the same provider as the pinned relay client.
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let tls = RustlsConfig::from_pem_file(
             relay_config::tls_certificate_path(&self.inner.directory),
             relay_config::tls_private_key_path(&self.inner.directory),
@@ -282,8 +284,7 @@ impl EmbeddedRelayHost {
         Self::with_advertisement(app_data_directory, false)
     }
 
-    #[cfg(test)]
-    async fn stop(&self) -> Result<(), AppError> {
+    pub async fn stop(&self) -> Result<(), AppError> {
         let _operation = self.inner.operation.lock().await;
         self.stop_locked().await
     }
